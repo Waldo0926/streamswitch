@@ -1,7 +1,9 @@
 import {
     BehaviorSubject,
     combineLatest,
+    defer,
     distinctUntilChanged,
+    EMPTY,
     expand,
     filter,
     fromEvent,
@@ -11,6 +13,8 @@ import {
     scan,
     shareReplay,
     startWith,
+    switchMap,
+    take,
     timer,
     withLatestFrom,
     type Observable,
@@ -49,9 +53,16 @@ export const routeButtons$ = (container: HTMLElement): Observable<Action> =>
         map(route => ({ type: "select-route", route }) as const),
     );
 
-export const routeStep$ = (doc: Document, selected$: BehaviorSubject<Route>): Observable<Action> =>
-    keydown$(doc).pipe(
+export const routeStep$ = (
+    doc: Document,
+    selected$: BehaviorSubject<Route>,
+    gate$?: Observable<boolean>,
+): Observable<Action> => {
+    const stepKey$ = keydown$(doc).pipe(
         filter(event => event.code === "ArrowUp" || event.code === "ArrowDown"),
+    );
+    const activeKey$ = gate$ ? stepKey$.pipe(gatedBy(gate$)) : stepKey$;
+    return activeKey$.pipe(
         map(event => {
             const delta = event.code === "ArrowUp" ? -1 : 1;
             const next = ((selected$.value + delta + 3) % 3) as Route;
@@ -59,6 +70,7 @@ export const routeStep$ = (doc: Document, selected$: BehaviorSubject<Route>): Ob
             return { type: "select-route", route: next } as const;
         }),
     );
+};
 
 export const pauseToggle$ = (doc: Document): Observable<"toggle"> =>
     keydown$(doc).pipe(
@@ -111,15 +123,35 @@ const planFrom = (seed: number): SpawnPlan => {
     };
 };
 
+const pauseAwareDelay = (delayMs: number, gate$: Observable<boolean>): Observable<void> =>
+    defer(() => {
+        let remaining = Math.max(0, delayMs);
+        let resumedAt: number | null = null;
+        return gate$.pipe(
+            distinctUntilChanged(),
+            switchMap(open => {
+                if (!open) {
+                    if (resumedAt !== null) {
+                        remaining = Math.max(0, remaining - (Date.now() - resumedAt));
+                        resumedAt = null;
+                    }
+                    return EMPTY;
+                }
+                resumedAt = Date.now();
+                return timer(remaining).pipe(map(() => undefined));
+            }),
+            take(1),
+        );
+    });
+
 export const spawn$ = (seed: number, gate$: Observable<boolean>): Observable<Action> => {
     const first = planFrom(seed);
-    return timer(first.delay).pipe(
+    return pauseAwareDelay(first.delay, gate$).pipe(
         map(() => first),
         expand(previous => {
             const next = planFrom(previous.seed);
-            return timer(next.delay).pipe(map(() => next));
+            return pauseAwareDelay(next.delay, gate$).pipe(map(() => next));
         }),
-        gatedBy(gate$),
         map(plan => ({ type: "spawn", route: plan.route }) as const),
     );
 };
