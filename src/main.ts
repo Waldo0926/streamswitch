@@ -41,12 +41,13 @@ const gate$ = activeGate$(document, restartSignal$);
 const selected$ = new BehaviorSubject<Route>(initialState.selectedRoute);
 
 const directRoute$ = merge(routeKeys$(document), routeButtons$(routeControls)).pipe(
+    gatedBy(gate$),
     tap(action => {
         if (action.type === "select-route") selected$.next(action.route);
     }),
 );
 
-const routeActions$ = merge(directRoute$, routeStep$(document, selected$));
+const routeActions$ = merge(directRoute$, routeStep$(document, selected$, gate$));
 const paused$ = gate$.pipe(
     map(open => ({ type: "set-paused", paused: !open }) as const),
 );
@@ -61,11 +62,10 @@ runIndex$
         switchMap(runIndex => {
             selected$.next(initialState.selectedRoute);
             const seed = 0x51f15e + runIndex * 104729;
-            const gameplayRoute$ = routeActions$.pipe(gatedBy(gate$));
             const actions$ = merge(
                 tick$(gate$),
                 spawn$(seed, gate$),
-                gameplayRoute$,
+                routeActions$,
                 paused$,
             ) as Observable<Action>;
 

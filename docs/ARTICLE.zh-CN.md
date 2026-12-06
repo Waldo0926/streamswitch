@@ -99,7 +99,7 @@ packet id -> SVG element
 
 ## 6. 我真正学到的东西
 
-“函数式”并不是说整个浏览器程序不能有 side effect——那显然不现实。
+“函数式”并不是说整个浏览器程序不能有 side effect，那显然不现实。
 
 真正有价值的是**规定 side effect 出现在哪里**：
 
